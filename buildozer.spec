@@ -6,12 +6,12 @@ source.dir = .
 source.include_exts = py,png,jpg,jpeg,webp,bmp,kv,atlas,json,mp3,ogg,wav,ttf,txt,md
 version = 1.0
 
-requirements = python3==3.10.12,hostpython3==3.10.12,pygame
+requirements = python3==3.10.12,hostpython3==3.10.12,pygame,pyjnius
 
 orientation = landscape
 fullscreen = 1
 
-android.permissions = INTERNET,READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE
+android.permissions = INTERNET,READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,QUERY_ALL_PACKAGES
 android.archs = arm64-v8a
 android.allow_backup = True
 
