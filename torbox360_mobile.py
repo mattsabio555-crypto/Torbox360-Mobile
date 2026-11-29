@@ -43,7 +43,22 @@ import pygame
 # RUTAS PORTABLES: todo cuelga de la carpeta donde está el programa, así que
 # se puede descomprimir en cualquier lugar (otro disco, un pendrive, etc.).
 # -----------------------------------------------------------------------------
+IS_ANDROID = "ANDROID_ARGUMENT" in os.environ or hasattr(sys, "getandroidapilevel")
+
+
+def _android_app_dir() -> Optional[Path]:
+    """Carpeta donde python-for-android extrae la app en el teléfono."""
+    for var in ("ANDROID_ARGUMENT", "ANDROID_APP_PATH"):
+        value = os.environ.get(var)
+        if value and os.path.isdir(value):
+            return Path(value).resolve()
+    return None
+
+
 def get_base_dir() -> Path:
+    android_dir = _android_app_dir()
+    if android_dir is not None:
+        return android_dir
     if getattr(sys, "frozen", False):
         # Ejecutable empaquetado (PyInstaller): carpeta del .exe, NO la carpeta
         # temporal de extracción (que es donde apuntaría __file__).
@@ -55,6 +70,9 @@ def get_base_dir() -> Path:
 def get_resource_dir() -> Path:
     """Recursos empaquetados con --add-data: sys._MEIPASS en --onefile, o la
     carpeta del .py en desarrollo. Los datos del usuario siguen en BASE_DIR."""
+    android_dir = _android_app_dir()
+    if android_dir is not None:
+        return android_dir
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
         return Path(meipass)
@@ -293,11 +311,15 @@ def circle_image(path, size, check_mtime=True):
 
 def list_image_candidates(limit=120):
     """Imágenes de Avatares, Descargas, Imágenes y Escritorio, las más nuevas primero."""
-    home = Path.home()
-    sources = [
-        ("Avatares", AVATARS_DIR), ("Descargas", home / "Downloads"),
-        ("Imágenes", home / "Pictures"), ("Escritorio", home / "Desktop"),
-    ]
+    sources = [("Avatares", AVATARS_DIR)]
+    try:
+        home = Path.home()
+        sources += [
+            ("Descargas", home / "Downloads"),
+            ("Imágenes", home / "Pictures"), ("Escritorio", home / "Desktop"),
+        ]
+    except (RuntimeError, KeyError, OSError):
+        pass  # sin carpeta de usuario: solo Avatares
     found = []
     for label, folder in sources:
         try:
@@ -730,11 +752,17 @@ def make_sound(frequencies, duration, volume=0.3, attack=0.02, release=0.15, swe
 def load_console_sound(name, frequencies, duration, volume=0.22,
                        attack=0.015, release=0.16, sweep=0.0):
     """Prioriza Sounds/<name>.wav|ogg; sintetiza un fallback en memoria."""
+    # Android distingue mayúsculas: "Move.WAV" también debe encontrarse.
+    try:
+        files = {p.name.casefold(): p for p in SOUNDS_DIR.iterdir() if p.is_file()}
+    except OSError:
+        files = {}
     for extension in (".wav", ".ogg"):
-        candidate = SOUNDS_DIR / (name + extension)
+        candidate = files.get((name + extension).casefold())
+        if candidate is None:
+            continue
         try:
-            if candidate.is_file():
-                return pygame.mixer.Sound(str(candidate))
+            return pygame.mixer.Sound(str(candidate))
         except Exception:
             continue
     return make_sound(
@@ -2399,7 +2427,12 @@ def get_font(size, bold=False, family="Segoe UI"):
     key = (family, int(size), bool(bold))
     font = _FONT_CACHE.get(key)
     if font is None:
-        font = pygame.font.SysFont(family, int(size), bold=bold)
+        try:
+            font = pygame.font.SysFont(family, int(size), bold=bold)
+        except Exception:
+            # Sin fuentes de sistema: fuente incluida en pygame.
+            font = pygame.font.Font(None, int(size))
+            font.set_bold(bool(bold))
         _FONT_CACHE[key] = font
     return font
 
@@ -5316,6 +5349,9 @@ def primary_display_size():
 
 def safe_set_display_mode(fullscreen_setting=True):
     """Borderless windowed (sin fullscreen exclusivo) o ventana normal opcional."""
+    if IS_ANDROID:
+        # touch_overlay intercepta esta llamada y devuelve la superficie lógica.
+        return pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
     try:
         if fullscreen_setting:
             width, height = primary_display_size()
@@ -5365,8 +5401,9 @@ def main():
 
     set_app_user_model_id()   # antes de crear la ventana
     configure_dpi_awareness()
+    audio_buffer = 2048 if IS_ANDROID else 512  # 512 suele entrecortar en Android
     try:
-        pygame.mixer.pre_init(22050, -16, 1, 512)
+        pygame.mixer.pre_init(22050, -16, 1, audio_buffer)
     except Exception:
         pass
     try:
@@ -5379,7 +5416,7 @@ def main():
             except Exception:
                 pass
     try:
-        pygame.mixer.init(frequency=22050, size=-16, channels=1, buffer=512)
+        pygame.mixer.init(frequency=22050, size=-16, channels=1, buffer=audio_buffer)
     except Exception:
         # Sin audio la interfaz y los mandos siguen funcionando.
         pass

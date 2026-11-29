@@ -615,8 +615,48 @@ class TouchOverlay:
 # ==========================================================================
 # COMPATIBILIDAD FUERA DE WINDOWS (Android / Termux)
 # ==========================================================================
+_JAVA = {}
+
+
+def load_java_classes():
+    """Carga las clases Java en el hilo principal: desde un hilo secundario
+    Android no encuentra las clases propias de la app."""
+    if not ANDROID:
+        return
+    try:
+        from jnius import autoclass
+        _JAVA.update(
+            Intent=autoclass("android.content.Intent"),
+            Uri=autoclass("android.net.Uri"),
+            Activity=autoclass("org.kivy.android.PythonActivity"),
+        )
+    except Exception as exc:
+        _JAVA.clear()
+        print("touch_overlay: pyjnius no disponible:", exc)
+
+
+def detach_java_thread():
+    """Un hilo que uso pyjnius debe desvincularse antes de terminar, o Android
+    cierra la app."""
+    jnius = sys.modules.get("jnius")
+    if ANDROID and jnius is not None:
+        try:
+            jnius.detach()
+        except Exception:
+            pass
+
+
 def open_url(url):
     """Abre una URL probando los metodos disponibles en el telefono."""
+    if ANDROID and _JAVA:                       # Buildozer / python-for-android
+        try:
+            intent_class = _JAVA["Intent"]
+            uri = _JAVA["Uri"].parse(url)
+            activity = _JAVA["Activity"].mActivity
+            activity.startActivity(intent_class(intent_class.ACTION_VIEW, uri))
+            return None
+        except Exception:
+            pass
     try:
         import webbrowser
         if webbrowser.open(url, new=1):
@@ -624,15 +664,6 @@ def open_url(url):
     except Exception:
         pass
     if ANDROID:
-        try:                                    # Buildozer / python-for-android
-            from jnius import autoclass
-            intent_class = autoclass("android.content.Intent")
-            uri = autoclass("android.net.Uri").parse(url)
-            activity = autoclass("org.kivy.android.PythonActivity").mActivity
-            activity.startActivity(intent_class(intent_class.ACTION_VIEW, uri))
-            return None
-        except Exception:
-            pass
         for command in (["termux-open-url", url],
                         ["am", "start", "-a", "android.intent.action.VIEW", "-d", url]):
             try:
@@ -703,6 +734,7 @@ def patch_platform(g):
                     self.state["error"] = str(exc)
             with self.lock:
                 self.state["restore_requested"] = True
+            detach_java_thread()
 
         def minimize_window(self):
             pass
@@ -735,6 +767,7 @@ def install(module_globals):
         return _INSTALLED
     if ANDROID:
         os.environ.setdefault("SDL_IOS_ORIENTATIONS", "LandscapeLeft LandscapeRight")
+    load_java_classes()
     overlay = TouchOverlay(module_globals)
     patch_platform(module_globals)
     overlay.patch_drawing()
