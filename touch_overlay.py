@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""touch_overlay.py - Tactil, escalado y compatibilidad Android para Torbox360.
+"""touch_overlay.py v1.1 - Tactil, escalado y compatibilidad Android para Torbox360 Mobile.
 
 No modifica el diseno: se engancha a las funciones de torbox360.py en tiempo de
 ejecucion. Los toques se traducen a las mismas teclas / botones que ya entiende
@@ -13,6 +13,11 @@ Uso (justo antes de llamar a main()):
 Variables de entorno opcionales:
     TORBOX_MOVIL=1             probar en PC el escalado de celular
     TORBOX_VENTANA=1280x590    tamano de la ventana en esa prueba
+
+Escalado (v1.1): todo se dibuja en un lienzo virtual HD de 1280x720 y se
+escala con smoothscale a la resolucion fisica. En pantallas mas anchas que
+16:9 (p. ej. 2400x1080 = 20:9) el lienzo se ensancha (1600x720) en vez de
+deformarse, y los toques se convierten de pantalla fisica a lienzo.
 """
 from __future__ import annotations
 
@@ -27,8 +32,8 @@ import pygame
 # -- Ajustes rapidos ----------------------------------------------------------
 BOTON_MUSICA = True      # boton discreto "MUSICA >>" abajo a la derecha
 BOTON_VOLVER = True      # boton "< Volver (B)" abajo a la izquierda en submenus
-ALTO_LOGICO = 900        # tu diseno base es 1600x900
-ANCHO_LOGICO = 1600
+ALTO_LOGICO = 720        # lienzo virtual HD 16:9 (1280x720)
+ANCHO_LOGICO = 1280
 
 ANDROID = (
     hasattr(sys, "getandroidapilevel")
@@ -50,7 +55,7 @@ CON_VOLVER = CAPAS - {"draw_dashboard", "draw_onboarding"}
 def logical_size(real_w, real_h):
     """Superficie logica con la misma proporcion que la pantalla (sin franjas)."""
     aspect = real_w / max(1, real_h)
-    if aspect < 1.0:                     # vertical: 16:9 centrado
+    if aspect < 1.0:                     # vertical: 1280x720 centrado
         return ANCHO_LOGICO, ALTO_LOGICO
     if aspect >= ANCHO_LOGICO / ALTO_LOGICO:
         return int(round(ALTO_LOGICO * aspect)), ALTO_LOGICO
@@ -140,6 +145,14 @@ class TouchOverlay:
             _f, x, y, w, h = viewport(self.virtual.get_size(), real.get_size())
             if (w, h) == self.virtual.get_size():
                 image = self.virtual
+            elif not (x or y) and (w, h) == real.get_size():
+                # Pantalla completa sin franjas: smoothscale directo a la
+                # superficie fisica (sin crear ni copiar una imagen intermedia).
+                try:
+                    pygame.transform.smoothscale(self.virtual, (w, h), real)
+                    return self._flip()
+                except (ValueError, pygame.error):
+                    image = pygame.transform.scale(self.virtual, (w, h))
             else:
                 try:
                     image = pygame.transform.smoothscale(self.virtual, (w, h))
@@ -448,8 +461,9 @@ class TouchOverlay:
         # Barra superior (engranaje, inicio, guia...) y Wi-Fi.
         buttons = []
         cy = int(28 * scale) + int(19 * scale)
-        for index in range(len(g["TOP_BUTTONS"])):
-            cx = width // 2 - int(100 * scale) + index * int(50 * scale)
+        count = len(g["TOP_BUTTONS"])
+        for index in range(count):
+            cx = width // 2 - int((count - 1) * 25 * scale) + index * int(50 * scale)
             side = int(50 * scale)
             buttons.append(pygame.Rect(cx - side // 2, cy - side // 2, side, side))
         buttons.append(g["hud_wifi_rect"](width, args["fonts"], scale).inflate(8, 16))

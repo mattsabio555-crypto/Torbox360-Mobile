@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Torbox360 v5.6.2 - Tormer Edition
-Launcher de escritorio para Windows / MSYS2 UCRT64 basado en Pygame.
+"""Torbox360 Mobile v1.1 (base Torbox360 v5.6.2 - Tormer Edition)
+Launcher basado en Pygame para Windows / MSYS2 y Android (python-for-android).
 Conserva perfiles, ajustes, mandos, tarjetas, carátulas y gestión de procesos
 heredados de v3.0; añade galería de juegos, YouTube TV, SFX y logros.
 """
@@ -61,8 +61,26 @@ def get_resource_dir() -> Path:
     return Path(__file__).resolve().parent
 
 
+APP_VERSION = "1.1"
+
+# Android (python-for-android / Buildozer / Termux) y modo de prueba movil en PC.
+IS_ANDROID = (
+    hasattr(sys, "getandroidapilevel")
+    or "ANDROID_ARGUMENT" in os.environ
+    or "ANDROID_ROOT" in os.environ
+)
+MOBILE_CANVAS = IS_ANDROID or os.environ.get("TORBOX_MOVIL") == "1"
+
 BASE_DIR = get_base_dir()
 RESOURCE_DIR = get_resource_dir()
+# Ajustes y perfil: en Android viven en el almacenamiento privado de la app
+# (ANDROID_PRIVATE), que sobrevive a las actualizaciones del .apk.
+_private_dir = os.environ.get("ANDROID_PRIVATE")
+DATA_DIR = Path(_private_dir) if (IS_ANDROID and _private_dir) else BASE_DIR
+try:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    DATA_DIR = BASE_DIR
 APP_USER_MODEL_ID = "Torbox.Torbox360.Launcher.5"
 LOGO_FILE = "torbox_orbe.png"
 COVERS_DIR = BASE_DIR / "Covers"
@@ -82,7 +100,7 @@ YOUTUBE_TV_URL = "https://www.youtube.com/tv"
 CLOUD_PROFILE = BASE_DIR / "CloudProfile"
 BROWSER_PROFILE = BASE_DIR / "BrowserProfile"
 YOUTUBE_PROFILE = BASE_DIR / "YouTubeTVProfile"
-PROFILE_FILE = BASE_DIR / "perfil.json"
+PROFILE_FILE = DATA_DIR / "perfil.json"
 MUSIC_DIR = BASE_DIR / "Musica"
 AMBIENT_MUSIC_FILE = MUSIC_DIR / "Torbox_NXE_Ambient.wav"
 SOUNDS_DIR = BASE_DIR / "Sounds"
@@ -108,7 +126,7 @@ def find_xenia_exe() -> Path:
 # -----------------------------------------------------------------------------
 # AJUSTES PERSISTENTES (torbox_settings.json junto al programa) Y USUARIOS.
 # -----------------------------------------------------------------------------
-SETTINGS_FILE = BASE_DIR / "torbox_settings.json"
+SETTINGS_FILE = DATA_DIR / "torbox_settings.json"
 DEFAULT_PROFILE = "Tormer360"
 MAX_NAME_LEN = 16
 MAX_PROFILES = 8
@@ -252,7 +270,10 @@ def _queue_json_write(path: Path, data: dict) -> bool:
 
 def compute_scale(surface, factor=1.0) -> float:
     width, height = surface.get_size()
-    base = max(0.65, min(min(width / 1600.0, height / 900.0), 1.6))
+    # En movil el diseno se mide contra un lienzo HD 1280x720: la interfaz queda
+    # ~25 % mas grande (relativa a la pantalla) que con la referencia 1600x900.
+    ref_w, ref_h = (1280.0, 720.0) if MOBILE_CANVAS else (1600.0, 900.0)
+    base = max(0.65, min(min(width / ref_w, height / ref_h), 1.6))
     return max(0.5, min(base * factor, 2.0))
 
 
@@ -608,9 +629,9 @@ THEME_PALETTES = {
         "bg": (78, 88, 96), "topo": (111, 124, 132),
         "accent": (104, 180, 53), "accent_dark": (39, 111, 42),
         "emerald": (24, 115, 43), "error": (190, 48, 55),
-        "text": (27, 38, 45), "muted": (67, 83, 91),
+        "text": (27, 38, 45), "muted": (45, 60, 68),
         "surface": (235, 239, 239), "surface_alt": (211, 220, 222),
-        "on_accent": (12, 29, 15), "focus": (60, 78, 86),
+        "on_accent": (12, 29, 15), "focus": (36, 50, 58),
         "tag_bg": (250, 252, 251), "tag_text": (24, 38, 44),
         "cover_start": (39, 111, 42), "cover_end": (119, 190, 62),
         "amber": (164, 93, 12), "shade_alpha": 92,
@@ -619,9 +640,9 @@ THEME_PALETTES = {
         "bg": (229, 244, 250), "topo": (185, 218, 234),
         "accent": (0, 119, 190), "accent_dark": (0, 79, 132),
         "emerald": (0, 91, 150), "error": (190, 48, 55),
-        "text": (22, 43, 57), "muted": (66, 94, 111),
+        "text": (22, 43, 57), "muted": (42, 68, 84),
         "surface": (250, 253, 255), "surface_alt": (218, 237, 247),
-        "on_accent": (255, 255, 255), "focus": (59, 91, 111),
+        "on_accent": (255, 255, 255), "focus": (35, 62, 80),
         "tag_bg": (255, 255, 255), "tag_text": (22, 43, 57),
         "cover_start": (0, 97, 157), "cover_end": (45, 166, 218),
         "amber": (150, 88, 10), "shade_alpha": 82,
@@ -640,6 +661,7 @@ THEME_PALETTES = {
 }
 
 ACTIVE_THEME = "xbox_dark"
+LIGHT_THEME = False
 BG = (15, 21, 26)
 TOPO = (32, 42, 50)
 GREEN = (68, 214, 44)
@@ -672,6 +694,44 @@ class MenuItem:
     kind: str
     target: Optional[Path] = None
     cover_key: Optional[str] = None
+
+
+# Emuladores de Android que se lanzan con su paquete (el primero instalado gana).
+ANDROID_EMULATORS = {
+    "dolphin": {
+        "title": "Dolphin Emulator",
+        "packages": ("org.dolphinemu.dolphinemu",),
+    },
+    "nethersx2": {
+        "title": "NetherSX2",
+        "packages": ("xyz.aethersx2.android",),
+    },
+    "ppsspp": {
+        "title": "PPSSPP Gold",
+        "packages": ("org.ppsspp.ppssppgold", "org.ppsspp.ppsspp"),
+    },
+}
+EMULATOR_DOWNLOAD_SITE = "TUTORJECTS.net"
+
+
+def builtin_items() -> list:
+    """Tarjetas fijas del carrusel segun la plataforma."""
+    cloud = MenuItem("Xbox Cloud Gaming", "cloud", cover_key="xcloud")
+    browser = MenuItem("Navegador", "browser", cover_key="browser")
+    if IS_ANDROID:
+        emulators = [
+            MenuItem(info["title"], "android_app", cover_key=key)
+            for key, info in ANDROID_EMULATORS.items()
+        ]
+        return [cloud, *emulators, browser]
+    return [
+        cloud,
+        MenuItem("Xenia Dashboard 360", "xenia_dashboard", cover_key="xenia"),
+        browser,
+    ]
+
+
+BUILTIN_CARDS = len(builtin_items())
 
 
 # -----------------------------------------------------------------------------
@@ -2472,11 +2532,12 @@ def apply_theme(theme_name):
     global ACTIVE_THEME, BG, TOPO, GREEN, GREEN_DARK, EMERALD, ERROR_RED
     global WHITE, MUTED, AMBER, SURFACE, SURFACE_ALT, ON_ACCENT, FOCUS
     global TAG_BG, TAG_TEXT, COVER_START, COVER_END, SHADE_ALPHA
-    global ICON_COLOR
+    global ICON_COLOR, LIGHT_THEME
     if theme_name not in THEME_PALETTES:
         theme_name = "xbox_dark"
     palette = THEME_PALETTES[theme_name]
     ACTIVE_THEME = theme_name
+    LIGHT_THEME = theme_name in ("xbox_360", "wii_clean")
     BG = palette["bg"]
     TOPO = palette["topo"]
     GREEN = palette["accent"]
@@ -2755,6 +2816,101 @@ def _icon_achievement(S):
 
 
 # Accesos rápidos de la barra superior: (clave de icono, etiqueta).
+def _mix(a, b, t):
+    return tuple(int(a[i] * (1 - t) + b[i] * t) for i in range(3))
+
+
+def _poly(surf, color, points, S):
+    pygame.draw.polygon(surf, color, [(x * S, y * S) for x, y in points])
+
+
+def _icon_android(S):
+    # Robot de Android (cabeza, antenas, cuerpo, brazos y patas) con ICON_COLOR.
+    surf = pygame.Surface((S, S), pygame.SRCALPHA)
+    cx = S * 0.5
+    r = S * 0.25
+    head_cy = S * 0.39
+    dome = [(cx + r * math.cos(math.pi * i / 24), head_cy - r * math.sin(math.pi * i / 24))
+            for i in range(25)]
+    pygame.draw.polygon(surf, ICON_COLOR, dome)
+    line_w = max(2, int(S * 0.028))
+    for sign in (-1, 1):
+        pygame.draw.line(surf, ICON_COLOR,
+                         (cx + sign * r * 0.55, head_cy - r * 0.78),
+                         (cx + sign * r * 0.82, head_cy - r * 1.18), line_w)
+        pygame.draw.circle(surf, (0, 0, 0, 0),
+                           (int(cx + sign * r * 0.42), int(head_cy - r * 0.38)),
+                           max(2, int(S * 0.03)))
+    body_top = head_cy + S * 0.035
+    body = pygame.Rect(int(cx - r), int(body_top), int(2 * r), int(S * 0.30))
+    pygame.draw.rect(surf, ICON_COLOR, body, border_bottom_left_radius=int(S * 0.06),
+                     border_bottom_right_radius=int(S * 0.06))
+    arm_w = int(S * 0.075)
+    for sign in (-1, 1):
+        arm = pygame.Rect(0, int(body_top), arm_w, int(S * 0.25))
+        arm.centerx = int(cx + sign * (r + S * 0.065))
+        pygame.draw.rect(surf, ICON_COLOR, arm, border_radius=arm_w // 2)
+        leg = pygame.Rect(0, int(body_top + S * 0.20), arm_w, int(S * 0.20))
+        leg.centerx = int(cx + sign * r * 0.45)
+        pygame.draw.rect(surf, ICON_COLOR, leg, border_radius=arm_w // 2)
+    return surf
+
+
+# Silueta del delfin (coordenadas normalizadas 0..1, trazada del logo oficial).
+_DOLPHIN_POINTS = [
+    (0.93, 0.748), (0.92, 0.67), (0.906, 0.625), (0.85, 0.506), (0.766, 0.412), (0.686,
+    0.352), (0.689, 0.336), (0.707, 0.322), (0.764, 0.305), (0.75, 0.285), (0.725,
+    0.273), (0.646, 0.27), (0.617, 0.275), (0.572, 0.297), (0.498, 0.279), (0.422,
+    0.271), (0.314, 0.277), (0.242, 0.295), (0.186, 0.322), (0.145, 0.359), (0.119,
+    0.404), (0.107, 0.459), (0.076, 0.49), (0.064, 0.512), (0.09, 0.537), (0.121,
+    0.539), (0.234, 0.506), (0.326, 0.5), (0.35, 0.535), (0.4, 0.584), (0.449, 0.607),
+    (0.492, 0.611), (0.502, 0.607), (0.5, 0.598), (0.475, 0.576), (0.451, 0.541),
+    (0.449, 0.521), (0.473, 0.516), (0.57, 0.553), (0.633, 0.588), (0.67, 0.617), (0.68,
+    0.617), (0.66, 0.568), (0.611, 0.502), (0.539, 0.451), (0.48, 0.426), (0.422,
+    0.412), (0.35, 0.412), (0.295, 0.426), (0.289, 0.422), (0.309, 0.402), (0.332,
+    0.391), (0.383, 0.379), (0.453, 0.377), (0.529, 0.387), (0.645, 0.432), (0.688,
+    0.457), (0.77, 0.525), (0.857, 0.629)
+]
+
+
+def _icon_dolphin(S):
+    # Delfin saltando: silueta rellena con ICON_COLOR.
+    surf = pygame.Surface((S, S), pygame.SRCALPHA)
+    _poly(surf, ICON_COLOR, _DOLPHIN_POINTS, S)
+    return surf
+
+
+def _icon_nethersx2(S):
+    # Cubo isometrico: tres caras con tonos derivados del tema activo.
+    surf = pygame.Surface((S, S), pygame.SRCALPHA)
+    left_c = _mix(ICON_COLOR, COVER_START, 0.28)
+    right_c = _mix(ICON_COLOR, COVER_START, 0.55)
+    _poly(surf, ICON_COLOR, [(0.50, 0.12), (0.86, 0.30), (0.50, 0.48), (0.14, 0.30)], S)
+    _poly(surf, left_c, [(0.14, 0.30), (0.50, 0.48), (0.50, 0.90), (0.14, 0.70)], S)
+    _poly(surf, right_c, [(0.50, 0.48), (0.86, 0.30), (0.86, 0.70), (0.50, 0.90)], S)
+    return surf
+
+
+def _icon_ppsspp(S):
+    # Cuatro piezas de la cruceta de PSP, giradas unos grados como en el logo.
+    surf = pygame.Surface((S, S), pygame.SRCALPHA)
+    piece = [(-0.15, 0.18), (-0.18, 0.40), (0.0, 0.50), (0.18, 0.40), (0.15, 0.18)]
+    tilt = math.radians(-14)
+    shades = (ICON_COLOR, _mix(ICON_COLOR, COVER_START, 0.2),
+              _mix(ICON_COLOR, COVER_START, 0.35), _mix(ICON_COLOR, COVER_START, 0.2))
+    for index in range(4):
+        angle = tilt + index * math.pi / 2
+        ca, sa = math.cos(angle), math.sin(angle)
+        points = []
+        for px, py in piece:
+            # y positivo = hacia afuera de la pieza (arriba antes de girar).
+            x = px * ca + py * sa
+            y = px * sa - py * ca
+            points.append((0.5 + x * 0.95, 0.5 + y * 0.95))
+        _poly(surf, shades[index], points, S)
+    return surf
+
+
 TOP_BUTTONS = [
     ("home", "Inicio"),
     ("xcloud", "Xbox Cloud Gaming"),
@@ -2762,6 +2918,9 @@ TOP_BUTTONS = [
     ("info", "Guía integrada"),
     ("settings", "Ajustes"),
 ]
+if IS_ANDROID:
+    # Xenia Dashboard 360 es exclusivo de Windows: se quita de la barra superior.
+    TOP_BUTTONS = [button for button in TOP_BUTTONS if button[0] != "xenia"]
 # El icono de Wi-Fi (esquina superior derecha) es un elemento más de la barra.
 TOP_WIFI_INDEX = len(TOP_BUTTONS)
 
@@ -2773,6 +2932,10 @@ ICON_DRAWERS = {
     "youtube": _icon_youtube,
     "browse": _icon_folder,
     "windows": _icon_windows,
+    "android": _icon_android,
+    "dolphin": _icon_dolphin,
+    "nethersx2": _icon_nethersx2,
+    "ppsspp": _icon_ppsspp,
     "gamepass": _icon_cloud,
     "achievements": _icon_achievement,
     "system": _icon_power,
@@ -3150,7 +3313,7 @@ def draw_profile_hud(screen, fonts, internet_ok, controller_connected, scale,
     screen.blit(score, (x + int(47 * scale), y + int(22 * scale)))
 
     # Accesos rápidos de la barra superior (se navegan con flechas / mando).
-    center_x = width // 2 - int(100 * scale)
+    center_x = width // 2 - int((len(TOP_BUTTONS) - 1) * 25 * scale)
     for index, (icon_key, label) in enumerate(TOP_BUTTONS):
         cx = center_x + index * int(50 * scale)
         cy = y + avatar_r
@@ -3395,7 +3558,7 @@ def draw_settings(screen, fonts, title, rows, selected, scale):
         screen.blit(text, (row.left + int(16 * scale), row.centery - text.get_height() // 2))
         if value:
             shown = f"<  {value}  >" if (adjustable and is_sel) else str(value)
-            value_color = ON_ACCENT if is_sel else FOCUS
+            value_color = ON_ACCENT if is_sel else (WHITE if LIGHT_THEME else FOCUS)
             value_surface = cached_text(body_font, shown, value_color)
             screen.blit(value_surface, (
                 row.right - int(16 * scale) - value_surface.get_width(),
@@ -3477,7 +3640,9 @@ def draw_guide_presentation(panel, fonts, page, scale, first_run=False):
         cards = [
             ("Conectá el mando", "Emparejá el control Xbox por USB o Bluetooth antes de iniciar Torbox360. También podés navegar con un teclado."),
             ("Potencia y temperaturas", "Dejá libres las rejillas. Elegí Mejor rendimiento si priorizás potencia; Equilibrado o Mejor eficiencia energética ayuda a reducir consumo y calor."),
-            ("Volvé al escritorio", "Abrí la tarjeta Modo Windows Dev del dashboard para salir de la experiencia de consola y usar el escritorio tradicional de Windows 11."),
+            (("Archivos y APK", "Abrí la tarjeta Archivos / Android del dashboard para explorar carpetas, instalar un .apk o buscar tus ROMs.")
+             if IS_ANDROID else
+             ("Volvé al escritorio", "Abrí la tarjeta Modo Windows Dev del dashboard para salir de la experiencia de consola y usar el escritorio tradicional de Windows 11.")),
             ("Prepará el viaje", "Conectá la PC a la TV o monitor por HDMI, revisá el audio y llevá el mando y su cable o cargador."),
         ]
 
@@ -3895,7 +4060,8 @@ def draw_picker(screen, fonts, pk, scale, preview):
         else:
             name_text, tag_text = path.name, label
         tag_surface = cached_text(
-            small_font, tag_text, ON_ACCENT if is_sel else FOCUS
+            small_font, tag_text,
+            ON_ACCENT if is_sel else (WHITE if LIGHT_THEME else FOCUS),
         ) if tag_text else None
         tag_w = tag_surface.get_width() + int(10 * scale) if tag_surface else 0
         shown = ellipsize(body_font, name_text, list_w - int(28 * scale) - tag_w)
@@ -4564,7 +4730,8 @@ def draw_dashboard(
     card_h = int(height * 0.215)
     bottom_cards = [
         ("Explorar tus juegos", "browse", None),
-        ("Modo Windows Dev", "windows", None),
+        (("Archivos / Android", "android", None) if IS_ANDROID
+         else ("Modo Windows Dev", "windows", None)),
         ("Logros", "achievements", "TROFEOS"),
         ("YouTube TV", "youtube", "TV"),
         ("Apagar Consola", "system", "SISTEMA"),
@@ -5120,6 +5287,13 @@ def preflight(item: MenuItem):
     elif item.kind == "native_game":
         if item.target is None or not item.target.exists():
             return ("No se encontró el archivo", [str(item.target)])
+    elif item.kind == "android_app":
+        info = ANDROID_EMULATORS.get(item.cover_key or "", {})
+        if not android_app_installed(info.get("packages", ())):
+            return (f"Falta {item.title}", [
+                f"{item.title} no está instalado en este teléfono.",
+                f"Descargalo desde {EMULATOR_DOWNLOAD_SITE}, instalalo y volvé a abrirlo desde Torbox360.",
+            ])
     return None
 
 
@@ -5194,6 +5368,13 @@ def _launch_browser_app(url: str, profile_dir: Path):
     return process
 
 def make_launch_factory(item: MenuItem):
+    if item.kind == "android_app":
+        packages = ANDROID_EMULATORS.get(item.cover_key or "", {}).get("packages", ())
+
+        def launch_android():
+            return launch_android_app(packages)
+        return launch_android, "android"
+
     if item.kind == "cloud":
         def launch_cloud():
             return _launch_browser_app(CLOUD_URL, CLOUD_PROFILE)
@@ -5251,6 +5432,116 @@ def make_launch_factory(item: MenuItem):
         return launch_native_game, "native"
 
     raise RuntimeError(f"Tipo de tarjeta desconocido: {item.kind}")
+
+
+# -----------------------------------------------------------------------------
+# ANDROID: Intents nativos con pyjnius (ajustes, archivos y emuladores).
+# -----------------------------------------------------------------------------
+ANDROID_SETTINGS = {
+    "settings": ("ACTION_SETTINGS", "android.settings.SETTINGS"),
+    "wifi": ("ACTION_WIFI_SETTINGS", "android.settings.WIFI_SETTINGS"),
+    "wireless": ("ACTION_WIRELESS_SETTINGS", "android.settings.WIRELESS_SETTINGS"),
+    "display": ("ACTION_DISPLAY_SETTINGS", "android.settings.DISPLAY_SETTINGS"),
+    "sound": ("ACTION_SOUND_SETTINGS", "android.settings.SOUND_SETTINGS"),
+    "bluetooth": ("ACTION_BLUETOOTH_SETTINGS", "android.settings.BLUETOOTH_SETTINGS"),
+}
+# Acciones del panel de Ajustes (filas "Windows") y su equivalente en Android.
+ANDROID_SETTINGS_FOR_ACTION = {
+    "win_settings": "settings", "win_display": "display", "win_sound": "sound",
+    "win_joy": "bluetooth", "win_network": "wireless",
+}
+
+
+def _android_activity():
+    try:
+        from jnius import autoclass
+    except ImportError as exc:
+        raise RuntimeError("Falta pyjnius: agregalo a requirements en buildozer.spec") from exc
+    for class_name in ("org.kivy.android.PythonActivity", "org.renpy.android.PythonActivity"):
+        try:
+            return autoclass(class_name).mActivity
+        except Exception:
+            continue
+    raise RuntimeError("No se pudo acceder a la actividad de Android.")
+
+
+def _android_start(intent):
+    from jnius import autoclass
+    intent.addFlags(autoclass("android.content.Intent").FLAG_ACTIVITY_NEW_TASK)
+    _android_activity().startActivity(intent)
+
+
+def open_android_settings(kind="settings"):
+    """Abre una pantalla de Ajustes nativa (Wi-Fi, sistema, pantalla, sonido...)."""
+    from jnius import autoclass
+    Intent = autoclass("android.content.Intent")
+    constant, fallback = ANDROID_SETTINGS.get(kind, ANDROID_SETTINGS["settings"])
+    try:
+        action = getattr(autoclass("android.provider.Settings"), constant)
+    except Exception:
+        action = fallback
+    _android_start(Intent(action))
+
+
+def open_android_files():
+    """Gestor de archivos nativo: explorar carpetas, instalar .apk, buscar ROMs."""
+    from jnius import autoclass
+    Intent = autoclass("android.content.Intent")
+    Uri = autoclass("android.net.Uri")
+    attempts = []
+
+    def view_root():
+        intent = Intent(Intent.ACTION_VIEW)
+        intent.setDataAndType(
+            Uri.parse("content://com.android.externalstorage.documents/root/primary"),
+            "vnd.android.document/root",
+        )
+        return intent
+
+    def get_content():
+        intent = Intent(Intent.ACTION_GET_CONTENT)
+        intent.setType("*/*")
+        intent.addCategory(Intent.CATEGORY_OPENABLE)
+        return Intent.createChooser(intent, "Archivos")
+
+    def downloads():
+        return Intent("android.intent.action.VIEW_DOWNLOADS")
+
+    for build in (view_root, get_content, downloads):
+        try:
+            _android_start(build())
+            return
+        except Exception as exc:
+            attempts.append(str(exc))
+    raise RuntimeError("No se encontró un gestor de archivos. " + " | ".join(attempts)[:160])
+
+
+def _android_launch_intent(packages):
+    """(paquete, Intent) del primer paquete instalado, o (None, None)."""
+    manager = _android_activity().getPackageManager()
+    for package in packages:
+        try:
+            intent = manager.getLaunchIntentForPackage(package)
+        except Exception:
+            intent = None
+        if intent is not None:
+            return package, intent
+    return None, None
+
+
+def android_app_installed(packages) -> bool:
+    try:
+        return _android_launch_intent(packages)[1] is not None
+    except Exception:
+        return False
+
+
+def launch_android_app(packages):
+    package, intent = _android_launch_intent(packages)
+    if intent is None:
+        raise RuntimeError("La aplicación no está instalada.")
+    _android_start(intent)
+    return package
 
 
 def open_games_folder():
@@ -5386,7 +5677,7 @@ def main():
         pass
 
     try:
-        pygame.display.set_caption("Torbox360 5.6.1 - Tormer Edition")
+        pygame.display.set_caption(f"Torbox360 Mobile v{APP_VERSION}" if IS_ANDROID else "Torbox360 5.6.1 - Tormer Edition")
     except Exception:
         pass
     window_icon = make_window_icon()
@@ -5525,6 +5816,10 @@ def main():
         "browse": ["browse", "explorar tus juegos", "explorar"],
         "achievements": ["achievements", "logros", "trophy", "trofeos"],
         "windows": ["windows", "dev", "windows dev"],
+        "android": ["android", "archivos", "archivos / android"],
+        "dolphin": ["dolphin", "dolphin emulator"],
+        "nethersx2": ["nethersx2", "nether sx2", "aethersx2"],
+        "ppsspp": ["ppsspp", "ppsspp gold"],
         "gamepass": ["gamepass", "game pass", "game pass cloud"],
         "system": ["system", "shutdown", "apagar consola"],
     }
@@ -5806,9 +6101,16 @@ def main():
             open_game_gallery()
         elif bottom_index == 1:
             try:
-                open_windows_explorer()
+                if IS_ANDROID:
+                    open_android_files()
+                else:
+                    open_windows_explorer()
             except Exception as exc:
-                notice = ("No se pudo abrir el Explorador", [str(exc)])
+                notice = (
+                    "No se pudo abrir el gestor de archivos" if IS_ANDROID
+                    else "No se pudo abrir el Explorador",
+                    [str(exc)],
+                )
         elif bottom_index == 2:
             open_quick_guide("achievements")
         elif bottom_index == 3:
@@ -6222,7 +6524,7 @@ def main():
             return [
                 ("Mando", pad_name[:26], None, False),
                 ("Sensibilidad del stick", f"{s['stick_level']} / 5", "stick", True),
-                ("Configurar mandos de Windows", "", "win_joy", False),
+                ("Mandos / Bluetooth de Android" if IS_ANDROID else "Configurar mandos de Windows", "", "win_joy", False),
                 ("Volver", "", "back", False),
             ]
         if page == "screen":
@@ -6231,7 +6533,7 @@ def main():
                 ("Modo", "Pantalla completa" if s["fullscreen"] else "Ventana", "fullscreen", True),
                 ("Resolución", f"{width_now} x {height_now}", None, False),
                 ("Tamaño de la interfaz", f"{int(round(s['ui_scale'] * 100))}%", "ui_scale", True),
-                ("Pantalla de Windows", "", "win_display", False),
+                ("Pantalla de Android" if IS_ANDROID else "Pantalla de Windows", "", "win_display", False),
                 ("Volver", "", "back", False),
             ]
         if page == "video":
@@ -6248,16 +6550,16 @@ def main():
                 ("Volumen de SFX", f"{s['sfx_volume']}%", "sfx_volume", True),
                 ("Música de fondo", yes_no(s["music_enabled"]), "music_enabled", True),
                 ("Volumen de música", f"{s['music_volume']}%", "music_volume", True),
-                ("Sonido de Windows", "", "win_sound", False),
+                ("Sonido de Android" if IS_ANDROID else "Sonido de Windows", "", "win_sound", False),
                 ("Volver", "", "back", False),
             ]
         if page == "network":
             net_snap = wifi.snapshot()
             return [
-                ("Wi-Fi", net_snap["current"][:24] or "Sin conexión", None, False),
+                ("Wi-Fi", "Gestionado por Android" if IS_ANDROID else (net_snap["current"][:24] or "Sin conexión"), None, False),
                 ("Internet", "Conectado" if internet.connected else "Sin conexión", None, False),
                 ("Administrar redes Wi-Fi", "", "wifi", False),
-                ("Configuración de red de Windows", "", "win_network", False),
+                ("Ajustes de red de Android" if IS_ANDROID else "Configuración de red de Windows", "", "win_network", False),
                 ("Volver", "", "back", False),
             ]
         return [
@@ -6269,7 +6571,7 @@ def main():
             ("Tema visual", THEME_LABELS[s["theme"]], "theme", True),
             ("Red", "", "page:network", False),
             ("Escanear biblioteca", "", "scan_library", False),
-            ("Ajustes de Windows", "", "win_settings", False),
+            ("Ajustes de Android" if IS_ANDROID else "Ajustes de Windows", "", "win_settings", False),
             ("Volver", "", "back", False),
         ]
 
@@ -6439,9 +6741,11 @@ def main():
             open_wifi()
         elif action in ("win_settings", "win_display", "win_sound", "win_joy", "win_network"):
             try:
-                if os.name != "nt":
+                if IS_ANDROID:
+                    open_android_settings(ANDROID_SETTINGS_FOR_ACTION[action])
+                elif os.name != "nt":
                     raise RuntimeError("Esta opción solo está disponible en Windows")
-                if action == "win_joy":
+                elif action == "win_joy":
                     windows_popen(["control.exe", "joy.cpl"], hide_console=True)
                 else:
                     os.startfile({
@@ -6451,7 +6755,11 @@ def main():
                         "win_network": "ms-settings:network",
                     }[action])
             except Exception as exc:
-                notice = ("No se pudo abrir el panel de Windows", [str(exc)])
+                notice = (
+                    "No se pudieron abrir los ajustes de Android" if IS_ANDROID
+                    else "No se pudo abrir el panel de Windows",
+                    [str(exc)],
+                )
         elif adjustable:
             settings_change(action, 1, wrap=True)
 
@@ -6711,7 +7019,14 @@ def main():
             }
 
     def open_wifi():
-        nonlocal wifi_ui
+        nonlocal wifi_ui, notice
+        if IS_ANDROID:
+            # En Android se usan los Ajustes de Wi-Fi nativos del sistema.
+            try:
+                open_android_settings("wifi")
+            except Exception as exc:
+                notice = ("No se pudieron abrir los ajustes de Wi-Fi", [str(exc)])
+            return
         wifi_ui = {
             "mode": "list", "index": 0, "scroll": 0, "visible": WIFI_VISIBLE_ROWS,
             "status": None, "kb": None, "hits": [], "touched": False,
@@ -6779,7 +7094,9 @@ def main():
 
     def wifi_open_network_settings():
         try:
-            if os.name != "nt":
+            if IS_ANDROID:
+                open_android_settings("wifi")
+            elif os.name != "nt":
                 raise RuntimeError("Esta opción solo está disponible en Windows.")
             os.startfile("ms-settings:network")
         except Exception as exc:
