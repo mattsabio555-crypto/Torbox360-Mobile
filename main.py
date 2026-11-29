@@ -13,7 +13,7 @@ try:
     import torbox360_mobile
 
     if hasattr(touch_overlay, "install"):
-        touch_overlay.install(torbox360_mobile)
+        touch_overlay.install(vars(torbox360_mobile))
 
     if hasattr(torbox360_mobile, "main"):
         torbox360_mobile.main()
