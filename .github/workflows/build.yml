@@ -9,18 +9,27 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Descargar codigo del repositorio
+      - name: Descargar codigo
         uses: actions/checkout@v4
 
-      - name: Compilar APK con Buildozer
-        uses: ArtemSBulgakov/buildozer-action@v1
-        id: buildozer
+      - name: Configurar Python
+        uses: actions/setup-python@v5
         with:
-          buildozer_version: stable
-          command: buildozer -v android debug
+          python-version: '3.11'
 
-      - name: Publicar APK como Artefacto descargable
+      - name: Instalar dependencias de sistema y Buildozer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev cmake libffi-dev libssl-dev
+          pip install --upgrade pip
+          pip install buildozer cython==0.29.36
+
+      - name: Compilar APK
+        run: |
+          yes | buildozer -v android debug
+
+      - name: Subir APK compilado
         uses: actions/upload-artifact@v4
         with:
           name: Torbox360-Mobile-APK
-          path: ${{ steps.buildozer.outputs.filename }}
+          path: bin/*.apk
