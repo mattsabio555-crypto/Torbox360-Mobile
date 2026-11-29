@@ -1,0 +1,22 @@
+{
+  "profiles": {
+    "Tormer360": {
+      "gamerscore": 50,
+      "unlocked": [
+        "first_start",
+        "youtube_tv",
+        "xbox360_game"
+      ]
+    },
+    "Tormer": {
+      "gamerscore": 85,
+      "unlocked": [
+        "first_start",
+        "xbox360_game",
+        "youtube_tv",
+        "game_library",
+        "cloud_gaming"
+      ]
+    }
+  }
+}

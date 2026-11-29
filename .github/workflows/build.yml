@@ -1,0 +1,26 @@
+name: Compilar Torbox360 APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar codigo del repositorio
+        uses: actions/checkout@v4
+
+      - name: Compilar APK con Buildozer
+        uses: ArtemSBulgakov/buildozer-action@v1
+        id: buildozer
+        with:
+          buildozer_version: stable
+          command: buildozer -v android debug
+
+      - name: Publicar APK como Artefacto descargable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Torbox360-Mobile-APK
+          path: ${{ steps.buildozer.outputs.filename }}

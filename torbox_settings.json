@@ -1,0 +1,27 @@
+{
+  "profiles": [
+    "Tormer360"
+  ],
+  "active": 0,
+  "fullscreen": true,
+  "ui_scale": 1.0,
+  "show_fps": false,
+  "debug_fps": true,
+  "animated_bg": true,
+  "fps_limit": 30,
+  "show_intro": true,
+  "first_run_completed": true,
+  "theme": "xbox_dark",
+  "sound_on": true,
+  "volume": 100,
+  "sfx_volume": 100,
+  "music_enabled": true,
+  "music_volume": 50,
+  "stick_level": 3,
+  "avatars": {
+    "Tormer360": "Tormer360_1795821534.jpg"
+  },
+  "cover_cache": {
+    "584114c6": "auto_4e012c2f5d9d96669f1d.png"
+  }
+}
