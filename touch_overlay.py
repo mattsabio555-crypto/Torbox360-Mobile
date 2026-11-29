@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""touch_overlay.py - Tactil, escalado y compatibilidad Android para Torbox360.
+"""touch_overlay.py v1.1 - Tactil, escalado y compatibilidad Android para Torbox360 Mobile.
 
 No modifica el diseno: se engancha a las funciones de torbox360.py en tiempo de
 ejecucion. Los toques se traducen a las mismas teclas / botones que ya entiende
@@ -13,6 +13,11 @@ Uso (justo antes de llamar a main()):
 Variables de entorno opcionales:
     TORBOX_MOVIL=1             probar en PC el escalado de celular
     TORBOX_VENTANA=1280x590    tamano de la ventana en esa prueba
+
+Escalado (v1.1): todo se dibuja en un lienzo virtual HD de 1280x720 y se
+escala con smoothscale a la resolucion fisica. En pantallas mas anchas que
+16:9 (p. ej. 2400x1080 = 20:9) el lienzo se ensancha (1600x720) en vez de
+deformarse, y los toques se convierten de pantalla fisica a lienzo.
 """
 from __future__ import annotations
 
@@ -27,8 +32,8 @@ import pygame
 # -- Ajustes rapidos ----------------------------------------------------------
 BOTON_MUSICA = True      # boton discreto "MUSICA >>" abajo a la derecha
 BOTON_VOLVER = True      # boton "< Volver (B)" abajo a la izquierda en submenus
-ALTO_LOGICO = 900        # tu diseno base es 1600x900
-ANCHO_LOGICO = 1600
+ALTO_LOGICO = 720        # lienzo virtual HD 16:9 (1280x720)
+ANCHO_LOGICO = 1280
 
 ANDROID = (
     hasattr(sys, "getandroidapilevel")
@@ -50,7 +55,7 @@ CON_VOLVER = CAPAS - {"draw_dashboard", "draw_onboarding"}
 def logical_size(real_w, real_h):
     """Superficie logica con la misma proporcion que la pantalla (sin franjas)."""
     aspect = real_w / max(1, real_h)
-    if aspect < 1.0:                     # vertical: 16:9 centrado
+    if aspect < 1.0:                     # vertical: 1280x720 centrado
         return ANCHO_LOGICO, ALTO_LOGICO
     if aspect >= ANCHO_LOGICO / ALTO_LOGICO:
         return int(round(ALTO_LOGICO * aspect)), ALTO_LOGICO
@@ -140,6 +145,14 @@ class TouchOverlay:
             _f, x, y, w, h = viewport(self.virtual.get_size(), real.get_size())
             if (w, h) == self.virtual.get_size():
                 image = self.virtual
+            elif not (x or y) and (w, h) == real.get_size():
+                # Pantalla completa sin franjas: smoothscale directo a la
+                # superficie fisica (sin crear ni copiar una imagen intermedia).
+                try:
+                    pygame.transform.smoothscale(self.virtual, (w, h), real)
+                    return self._flip()
+                except (ValueError, pygame.error):
+                    image = pygame.transform.scale(self.virtual, (w, h))
             else:
                 try:
                     image = pygame.transform.smoothscale(self.virtual, (w, h))
@@ -446,8 +459,9 @@ class TouchOverlay:
         # Barra superior (engranaje, inicio, guia...) y Wi-Fi.
         buttons = []
         cy = int(28 * scale) + int(19 * scale)
-        for index in range(len(g["TOP_BUTTONS"])):
-            cx = width // 2 - int(100 * scale) + index * int(50 * scale)
+        count = len(g["TOP_BUTTONS"])
+        for index in range(count):
+            cx = width // 2 - int((count - 1) * 25 * scale) + index * int(50 * scale)
             side = int(50 * scale)
             buttons.append(pygame.Rect(cx - side // 2, cy - side // 2, side, side))
         buttons.append(g["hud_wifi_rect"](width, args["fonts"], scale).inflate(8, 16))
@@ -615,48 +629,8 @@ class TouchOverlay:
 # ==========================================================================
 # COMPATIBILIDAD FUERA DE WINDOWS (Android / Termux)
 # ==========================================================================
-_JAVA = {}
-
-
-def load_java_classes():
-    """Carga las clases Java en el hilo principal: desde un hilo secundario
-    Android no encuentra las clases propias de la app."""
-    if not ANDROID:
-        return
-    try:
-        from jnius import autoclass
-        _JAVA.update(
-            Intent=autoclass("android.content.Intent"),
-            Uri=autoclass("android.net.Uri"),
-            Activity=autoclass("org.kivy.android.PythonActivity"),
-        )
-    except Exception as exc:
-        _JAVA.clear()
-        print("touch_overlay: pyjnius no disponible:", exc)
-
-
-def detach_java_thread():
-    """Un hilo que uso pyjnius debe desvincularse antes de terminar, o Android
-    cierra la app."""
-    jnius = sys.modules.get("jnius")
-    if ANDROID and jnius is not None:
-        try:
-            jnius.detach()
-        except Exception:
-            pass
-
-
 def open_url(url):
     """Abre una URL probando los metodos disponibles en el telefono."""
-    if ANDROID and _JAVA:                       # Buildozer / python-for-android
-        try:
-            intent_class = _JAVA["Intent"]
-            uri = _JAVA["Uri"].parse(url)
-            activity = _JAVA["Activity"].mActivity
-            activity.startActivity(intent_class(intent_class.ACTION_VIEW, uri))
-            return None
-        except Exception:
-            pass
     try:
         import webbrowser
         if webbrowser.open(url, new=1):
@@ -664,6 +638,15 @@ def open_url(url):
     except Exception:
         pass
     if ANDROID:
+        try:                                    # Buildozer / python-for-android
+            from jnius import autoclass
+            intent_class = autoclass("android.content.Intent")
+            uri = autoclass("android.net.Uri").parse(url)
+            activity = autoclass("org.kivy.android.PythonActivity").mActivity
+            activity.startActivity(intent_class(intent_class.ACTION_VIEW, uri))
+            return None
+        except Exception:
+            pass
         for command in (["termux-open-url", url],
                         ["am", "start", "-a", "android.intent.action.VIEW", "-d", url]):
             try:
@@ -734,7 +717,6 @@ def patch_platform(g):
                     self.state["error"] = str(exc)
             with self.lock:
                 self.state["restore_requested"] = True
-            detach_java_thread()
 
         def minimize_window(self):
             pass
@@ -767,7 +749,6 @@ def install(module_globals):
         return _INSTALLED
     if ANDROID:
         os.environ.setdefault("SDL_IOS_ORIENTATIONS", "LandscapeLeft LandscapeRight")
-    load_java_classes()
     overlay = TouchOverlay(module_globals)
     patch_platform(module_globals)
     overlay.patch_drawing()
