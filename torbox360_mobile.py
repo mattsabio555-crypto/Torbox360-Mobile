@@ -94,7 +94,7 @@ LOG_FILE = BASE_DIR / "torbox_error.log"
 BROWSER_GROUPS = {"cloud", "browser", "youtube_tv"}
 GUIDE_GROUPS = {"cloud", "browser", "youtube_tv", "xenia", "xenia_dashboard"}
 # Tarjetas fijas del carrusel: Cloud, Xenia Dashboard y Navegador.
-BUILTIN_CARDS = 3
+BUILTIN_CARDS = 4
 
 
 def find_xenia_exe() -> Path:
@@ -112,7 +112,7 @@ SETTINGS_FILE = BASE_DIR / "torbox_settings.json"
 DEFAULT_PROFILE = "Tormer360"
 MAX_NAME_LEN = 16
 MAX_PROFILES = 8
-UI_SCALES = [0.8, 0.9, 1.0, 1.1, 1.2]
+UI_SCALES = [0.8, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0]
 FPS_LIMITS = [30, 60, 120]
 STICK_THRESHOLDS = {1: 0.88, 2: 0.80, 3: 0.70, 4: 0.60, 5: 0.50}
 THEME_NAMES = ("xbox_dark", "xbox_360", "wii_clean", "spider_red")
@@ -1230,6 +1230,7 @@ def scan_games() -> list[MenuItem]:
         MenuItem("Xbox Cloud Gaming", "cloud", cover_key="xcloud"),
         MenuItem("Xenia Dashboard 360", "xenia_dashboard", cover_key="xenia"),
         MenuItem("Navegador", "browser", cover_key="browser"),
+        MenuItem("TutorStore", "tutor_store", cover_key="tienda"),
     ]
     game_files = _walk_game_files(GAMES_DIR)
     xenia_files = _walk_game_files(XENIA_CONTENT_DIR)
@@ -5508,6 +5509,7 @@ def main():
         MenuItem("Xbox Cloud Gaming", "cloud", cover_key="xcloud"),
         MenuItem("Xenia Dashboard 360", "xenia_dashboard", cover_key="xenia"),
         MenuItem("Navegador", "browser", cover_key="browser"),
+        MenuItem("TutorStore", "tutor_store", cover_key="tienda"),
     ]
     cover_paths = {}
     cover_paths_normalized = {}

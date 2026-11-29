@@ -191,18 +191,20 @@ class TouchOverlay:
                 surface, "MUSICA  >>", width - int(45 * s), height - int(14 * s), right=True)
 
     def button(self, surface, text, x, bottom, right=False):
+        # v1.2: botones grandes para el pulgar (mismas coordenadas logicas).
         g, s = self.g, self.scale
-        font = g["make_fonts"](s)["help"]
+        font = g["make_fonts"](s)["notice_body"]
         label = font.render(text, True, g["WHITE"])
-        rect = pygame.Rect(0, 0, label.get_width() + int(32 * s), max(34, int(44 * s)))
+        rect = pygame.Rect(0, 0, label.get_width() + max(36, int(40 * s)),
+                           max(64, min(int(58 * s), 104)))
         rect.bottom = bottom
         if right:
             rect.right = x
         else:
             rect.left = x
-        radius = max(6, int(12 * s))
+        radius = max(8, int(14 * s))
         self._rounded(surface, g["SURFACE"], rect, radius)
-        self._rounded(surface, g["GREEN"], rect, radius, max(1, int(2 * s)))
+        self._rounded(surface, g["GREEN"], rect, radius, max(2, int(3 * s)))
         surface.blit(label, label.get_rect(center=rect.center))
         return rect
 
@@ -616,20 +618,20 @@ class TouchOverlay:
 # COMPATIBILIDAD FUERA DE WINDOWS (Android / Termux)
 # ==========================================================================
 def open_url(url):
-    """Abre una URL probando los metodos disponibles en el telefono."""
+    """v1.2: abre una URL en el navegador del telefono (pyjnius en Android)."""
     try:
-        import webbrowser
-        if webbrowser.open(url, new=1):
-            return None
-    except Exception:
+        import tutor_store
+        return tutor_store.open_url(url)
+    except ImportError:
         pass
     if ANDROID:
         try:                                    # Buildozer / python-for-android
             from jnius import autoclass
             intent_class = autoclass("android.content.Intent")
             uri = autoclass("android.net.Uri").parse(url)
-            activity = autoclass("org.kivy.android.PythonActivity").mActivity
-            activity.startActivity(intent_class(intent_class.ACTION_VIEW, uri))
+            intent = intent_class(intent_class.ACTION_VIEW, uri)
+            intent.addFlags(intent_class.FLAG_ACTIVITY_NEW_TASK)
+            autoclass("org.kivy.android.PythonActivity").mActivity.startActivity(intent)
             return None
         except Exception:
             pass
@@ -642,6 +644,9 @@ def open_url(url):
                     return None
             except Exception:
                 pass
+    import webbrowser
+    if webbrowser.open(url, new=1):
+        return None
     raise RuntimeError("No se pudo abrir la URL: " + url)
 
 
@@ -737,6 +742,11 @@ def install(module_globals):
         os.environ.setdefault("SDL_IOS_ORIENTATIONS", "LandscapeLeft LandscapeRight")
     overlay = TouchOverlay(module_globals)
     patch_platform(module_globals)
+    try:                                  # v1.2: TutorStore, escala 200 % y scroll
+        import tutor_store
+        tutor_store.install(module_globals, overlay, TouchOverlay)
+    except Exception as exc:              # nunca debe impedir que arranque el launcher
+        print("[TutorStore] no disponible:", exc)
     overlay.patch_drawing()
     overlay.patch_display()
     _INSTALLED = overlay
