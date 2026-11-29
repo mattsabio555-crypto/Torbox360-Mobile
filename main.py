@@ -1,10 +1,22 @@
 import os
-import runpy
-import sys
+import traceback
 
-# Torbox360 Mobile v1.1: punto de entrada para Buildozer / python-for-android.
-_DIR = os.path.dirname(os.path.abspath(__file__))
-os.chdir(_DIR)
-if _DIR not in sys.path:
-    sys.path.insert(0, _DIR)
-runpy.run_path(os.path.join(_DIR, "torbox360_mobile.py"), run_name="__main__")
+try:
+    arg = os.environ.get("ANDROID_ARGUMENT", "")
+    if arg and os.path.isdir(arg):
+        os.chdir(arg)
+
+    for carpeta in ["Assets", "Avatares", "Covers", "Dashboard", "Icons", "Juegos", "Musica", "Sounds"]:
+        os.makedirs(carpeta, exist_ok=True)
+
+    import touch_overlay
+    import torbox360_mobile
+
+    if hasattr(touch_overlay, "install"):
+        touch_overlay.install(torbox360_mobile)
+
+    if hasattr(torbox360_mobile, "main"):
+        torbox360_mobile.main()
+except Exception:
+    err = traceback.format_exc()
+    print("TORBOX360_ERROR:\n", err)
