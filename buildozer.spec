@@ -11,7 +11,7 @@ requirements = python3==3.10.12,hostpython3==3.10.12,pygame,pyjnius
 orientation = landscape
 fullscreen = 1
 
-android.permissions = INTERNET,READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,QUERY_ALL_PACKAGES
+android.permissions = INTERNET,READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,QUERY_ALL_PACKAGES,REQUEST_INSTALL_PACKAGES,MANAGE_EXTERNAL_STORAGE
 android.archs = arm64-v8a
 android.allow_backup = True
 
