@@ -4,7 +4,7 @@ package.name = torbox360mobile
 package.domain = com.tutormer
 source.dir = .
 source.include_exts = py,png,jpg,jpeg,webp,bmp,kv,atlas,json,mp3,ogg,wav,ttf,txt,md
-version = 1.0
+version = 1.7
 
 requirements = python3==3.10.12,hostpython3==3.10.12,pygame,pyjnius
 

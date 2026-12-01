@@ -32,6 +32,7 @@ import pygame
 # -- Ajustes rapidos ----------------------------------------------------------
 BOTON_MUSICA = True      # boton discreto "MUSICA >>" abajo a la derecha
 BOTON_VOLVER = True      # boton "< Volver (B)" abajo a la izquierda en submenus
+BOTON_CONTROLES = True   # acceso discreto para ocultar/restaurar botones tactiles
 ALTO_LOGICO = 720        # lienzo virtual HD 16:9 (1280x720)
 ANCHO_LOGICO = 1280
 
@@ -98,6 +99,11 @@ class TouchOverlay:
         self.scale = 1.0
         self.back_rect = None
         self.music_rect = None
+        self.controls_rect = None
+        self.restore_rect = None
+        self.controls_hidden = False
+        self.joy_buttons_down = set()
+        self.combo_latched = False
         self.drag = None
 
     # ======================================================================
@@ -182,6 +188,7 @@ class TouchOverlay:
 
     def draw_buttons(self, surface):
         self.back_rect = self.music_rect = None
+        self.controls_rect = self.restore_rect = None
         layer = None
         for item in reversed(self.layers):
             if item[0] in CAPAS:
@@ -192,6 +199,24 @@ class TouchOverlay:
         name, args = layer[0], layer[1]
         s = self.scale
         width, height = surface.get_size()
+        if self.controls_hidden:
+            size = max(30, int(38 * s))
+            self.restore_rect = pygame.Rect(
+                width - size - int(14 * s), int(104 * s), size, size,
+            )
+            pygame.draw.circle(
+                surface, self.g["SURFACE"], self.restore_rect.center,
+                size // 2,
+            )
+            pygame.draw.circle(
+                surface, self.g["GREEN"], self.restore_rect.center,
+                size // 2, max(2, int(2 * s)),
+            )
+            pygame.draw.circle(
+                surface, self.g["WHITE"], self.restore_rect.center,
+                max(3, size // 9),
+            )
+            return
         if BOTON_VOLVER and name in CON_VOLVER:
             x = int(18 * s)
             guide = args.get("guide")
@@ -202,6 +227,14 @@ class TouchOverlay:
         elif BOTON_MUSICA and name == "draw_dashboard":
             self.music_rect = self.button(
                 surface, "MUSICA  >>", width - int(45 * s), height - int(14 * s), right=True)
+        if BOTON_CONTROLES:
+            self.controls_rect = self.button(
+                surface, "TACTIL", width - int(14 * s), int(144 * s), right=True)
+
+    def toggle_controls(self):
+        self.controls_hidden = not self.controls_hidden
+        self.back_rect = self.music_rect = self.controls_rect = None
+        self.restore_rect = None
 
     def button(self, surface, text, x, bottom, right=False):
         # v1.2: botones grandes para el pulgar (mismas coordenadas logicas).
@@ -298,6 +331,21 @@ class TouchOverlay:
 
     def translate(self, event):
         kind = event.type
+        if kind in (pygame.JOYBUTTONDOWN, pygame.JOYBUTTONUP):
+            button = getattr(event, "button", -1)
+            if kind == pygame.JOYBUTTONDOWN:
+                self.joy_buttons_down.add(button)
+            else:
+                self.joy_buttons_down.discard(button)
+            combos = ((9, 10), (6, 7))
+            matched = any(set(combo).issubset(self.joy_buttons_down) for combo in combos)
+            if matched and not self.combo_latched:
+                self.combo_latched = True
+                self.toggle_controls()
+            elif not matched:
+                self.combo_latched = False
+            if button in (6, 7, 9, 10):
+                return []
         if kind in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
             real = pygame.display.get_surface()
             if real is None:
@@ -435,6 +483,12 @@ class TouchOverlay:
         layer = self.top_layer()
         if layer is None:               # intro: cualquier toque la salta
             return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1)]
+        if self.restore_rect and self.restore_rect.inflate(12, 12).collidepoint(pos):
+            self.toggle_controls()
+            return []
+        if self.controls_rect and self.controls_rect.inflate(12, 12).collidepoint(pos):
+            self.toggle_controls()
+            return []
         if self.back_rect and self.back_rect.inflate(12, 12).collidepoint(pos):
             return [self.key(pygame.K_ESCAPE)]
         name, args, captured, cards = layer

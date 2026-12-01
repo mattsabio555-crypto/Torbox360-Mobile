@@ -5802,6 +5802,8 @@ def main():
         MenuItem("Navegador", "browser", cover_key="browser"),
         MenuItem("TutorStore", "tutor_store", cover_key="tienda"),
     ]
+    items = torbox_emulators_mobile.populate_items(items, settings, MenuItem)
+    torbox_emulators_mobile.install_for_main(settings, items)
     cover_paths = {}
     cover_paths_normalized = {}
     cover_images: dict[str, pygame.Surface] = {}
@@ -6070,6 +6072,8 @@ def main():
             }
         else:
             launch_now(target_item, label)
+
+    start_launch = torbox_emulators_mobile.wrap_start_launch(start_launch, settings)
 
     def activate_current():
         nonlocal running, notice, selected_index, focus_area, confirm, settings_ui
@@ -7903,6 +7907,8 @@ if __name__ == "__main__":
     try:
         import touch_overlay
         touch_overlay.install(globals())
+        import torbox_emulators_mobile
+        torbox_emulators_mobile.install(globals())
         main()
     except KeyboardInterrupt:
         try:
