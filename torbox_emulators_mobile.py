@@ -749,8 +749,7 @@ def card_art(size, key):
     base = min(w, h)
     cx, cy = w // 2, h // 2
     if key == PLUS_KEY:
-        arm, thick = int(base * 0.20), max(6, int(base * 0.075))
-        pygame.draw.circle(surf, theme[2], (cx, cy), int(base * 0.30), max(3, thick // 2))
+        arm, thick = int(base * 0.27), max(8, int(base * 0.095))
         pygame.draw.rect(surf, theme[3], (cx - arm, cy - thick // 2, arm * 2, thick), border_radius=thick // 2)
         pygame.draw.rect(surf, theme[3], (cx - thick // 2, cy - arm, thick, arm * 2), border_radius=thick // 2)
     elif icon is not None:
@@ -1769,7 +1768,9 @@ class Modal:
                 ov.drag = None
 
 
-def run_modal(g):
+def run_modal(g, items=None):
+    if isinstance(items, list):
+        _S["items"] = items
     Modal(g, g.get("TOUCH_OVERLAY")).run()
 
 
@@ -1822,20 +1823,36 @@ def launch_item(item):
     return pkg
 
 
+def _key_in(args, kwargs):
+    """Clave tbx_* en cualquier kwarg o argumento posicional (no depende del nombre)."""
+    for value in list(kwargs.values()) + list(args):
+        if isinstance(value, str) and value.startswith("tbx_"):
+            return value
+    return None
+
+
+def _key_for_title(title):
+    if title == CARD_TITLE:
+        return PLUS_KEY
+    for entry in entries():
+        if entry["name"] == title:
+            return "tbx_" + entry["id"]
+    return None
+
+
 def install(g):
     """Conecta la tarjeta '+'. Llamar una sola vez, ANTES de touch_overlay.install(globals())."""
     if _S["installed"]:
         return
     _S["g"] = g
-    _S["installed"] = True
 
     # 1) Arte de la tarjeta "+" y de las agregadas (se pasa como 'image').
     original_card = g["draw_cover_card"]
 
     @functools.wraps(original_card)
     def draw_cover_card(surface, rect, title, image, *args, **kwargs):
-        key = kwargs.get("icon_key")
-        if isinstance(key, str) and key.startswith("tbx_"):
+        key = _key_in(args, kwargs) or _key_for_title(title)
+        if key is not None:
             if key == PLUS_KEY and not kwargs.get("tag"):
                 kwargs["tag"] = CARD_TAG
             if image is None:
@@ -1843,10 +1860,29 @@ def install(g):
                     image = card_art(rect.size, key)
                 except Exception:
                     traceback.print_exc()
-            kwargs["icon_key"] = None
+            for name in ("icon_key", "cover_key"):
+                if name in kwargs:
+                    kwargs[name] = None
         return original_card(surface, rect, title, image, *args, **kwargs)
 
     g["draw_cover_card"] = draw_cover_card
+
+    # Red de seguridad: si draw_cover_card llega al arte por defecto (el aro verde),
+    # lo reemplazamos aqui por el arte de la tarjeta.
+    original_fallback = g.get("draw_fallback_art")
+    if original_fallback is not None:
+        @functools.wraps(original_fallback)
+        def draw_fallback_art(surface, rect, title, *args, **kwargs):
+            key = _key_in(args, kwargs) or _key_for_title(title)
+            if key is not None:
+                try:
+                    surface.blit(card_art(rect.size, key), rect.topleft)
+                    return None
+                except Exception:
+                    traceback.print_exc()
+            return original_fallback(surface, rect, title, *args, **kwargs)
+
+        g["draw_fallback_art"] = draw_fallback_art
 
     # 2) Guarda la lista 'items' viva para insertar/quitar tarjetas sin reiniciar.
     original_dashboard = g["draw_dashboard"]
@@ -1918,3 +1954,5 @@ def install(g):
     g["_tbx_emu_extend"] = extend_items
     g["_tbx_emu_bind"] = bind_settings
     g["BUILTIN_CARDS"] = int(g.get("BUILTIN_CARDS", 4)) + 1      # la tarjeta '+' es fija
+    _S["installed"] = True
+    print("[Torbox v1.7] tarjeta + instalada")

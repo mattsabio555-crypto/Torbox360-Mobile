@@ -6067,6 +6067,18 @@ def main():
     def start_launch(target_item, label=None):
         """Lanza tras el fade-out, sin bloquear el bucle de Pygame."""
         nonlocal notice, pending_launch
+        if getattr(target_item, "kind", None) == "tbx_add":  # TORBOX v1.7 modal
+            try:
+                import torbox_emulators_mobile as _tbx
+                if not _tbx._S.get("installed"):
+                    _tbx.install(globals())
+                _tbx.bind_settings(settings, save_settings)
+                _tbx.run_modal(globals(), items)
+            except Exception as _tbx_exc:
+                import traceback as _tbx_tb
+                _tbx_tb.print_exc()
+                notice = ("Agregar no disponible", [str(_tbx_exc)[:140]])
+            return
         if pending_launch is not None:
             return
         problem = preflight(target_item)
