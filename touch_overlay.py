@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""touch_overlay.py v1.1 - Tactil, escalado y compatibilidad Android para Torbox360 Mobile.
+"""touch_overlay.py v1.7 - Tactil, escalado y compatibilidad Android para Torbox360 Mobile.
+
+v1.7: boton flotante (abajo a la derecha) y combo de mando (L3+R3 o Select+Start)
+para ocultar / mostrar los controles tactiles virtuales (Volver / Musica). Al ocultarlos
+queda solo un indicador minimo para restaurarlos. El estado se recuerda entre sesiones.
 
 No modifica el diseno: se engancha a las funciones de torbox360.py en tiempo de
 ejecucion. Los toques se traducen a las mismas teclas / botones que ya entiende
@@ -32,7 +36,10 @@ import pygame
 # -- Ajustes rapidos ----------------------------------------------------------
 BOTON_MUSICA = True      # boton discreto "MUSICA >>" abajo a la derecha
 BOTON_VOLVER = True      # boton "< Volver (B)" abajo a la izquierda en submenus
-BOTON_CONTROLES = True   # acceso discreto para ocultar/restaurar botones tactiles
+BOTON_CONTROLES = True   # boton flotante para ocultar / mostrar los controles tactiles
+# Combos de mando (indices de boton SDL). Se pueden cambiar sin tocar el codigo con la
+# variable de entorno TORBOX_COMBO, por ejemplo "8,9;6,7"  (combos separados por ;).
+COMBOS_MANDO = ((9, 10), (6, 7))      # L3+R3  y  Select+Start
 ALTO_LOGICO = 720        # lienzo virtual HD 16:9 (1280x720)
 ANCHO_LOGICO = 1280
 
@@ -87,6 +94,21 @@ def _hit(rects, pos, grow=4):
     return None
 
 
+def _combos_desde_entorno():
+    raw = os.environ.get("TORBOX_COMBO", "").strip()
+    if not raw:
+        return COMBOS_MANDO
+    combos = []
+    try:
+        for part in raw.split(";"):
+            nums = tuple(int(x) for x in part.split(",") if x.strip())
+            if len(nums) >= 2:
+                combos.append(nums)
+    except ValueError:
+        return COMBOS_MANDO
+    return tuple(combos) or COMBOS_MANDO
+
+
 class TouchOverlay:
     def __init__(self, g):
         self.g = g                  # globals() de torbox360
@@ -99,12 +121,16 @@ class TouchOverlay:
         self.scale = 1.0
         self.back_rect = None
         self.music_rect = None
-        self.controls_rect = None
-        self.restore_rect = None
-        self.controls_hidden = False
-        self.joy_buttons_down = set()
-        self.combo_latched = False
         self.drag = None
+        # v1.7: ocultar / mostrar controles tactiles + modo "crudo" para pantallas modales
+        self.toggle_rect = None
+        self.controls_hidden = self._load_hidden()
+        self.combos = _combos_desde_entorno()
+        self._pad_down = set()
+        self._fired = set()
+        self._swallow = set()
+        self.modal_raw = False      # torbox_emulators_mobile lo activa en su bucle propio
+        self._modal_last = None
 
     # ======================================================================
     # PANTALLA Y ESCALADO
@@ -187,8 +213,7 @@ class TouchOverlay:
         return None
 
     def draw_buttons(self, surface):
-        self.back_rect = self.music_rect = None
-        self.controls_rect = self.restore_rect = None
+        self.back_rect = self.music_rect = self.toggle_rect = None
         layer = None
         for item in reversed(self.layers):
             if item[0] in CAPAS:
@@ -199,24 +224,10 @@ class TouchOverlay:
         name, args = layer[0], layer[1]
         s = self.scale
         width, height = surface.get_size()
+        if BOTON_CONTROLES:
+            self.toggle_rect = self.draw_toggle(surface, width, height)
         if self.controls_hidden:
-            size = max(30, int(38 * s))
-            self.restore_rect = pygame.Rect(
-                width - size - int(14 * s), int(104 * s), size, size,
-            )
-            pygame.draw.circle(
-                surface, self.g["SURFACE"], self.restore_rect.center,
-                size // 2,
-            )
-            pygame.draw.circle(
-                surface, self.g["GREEN"], self.restore_rect.center,
-                size // 2, max(2, int(2 * s)),
-            )
-            pygame.draw.circle(
-                surface, self.g["WHITE"], self.restore_rect.center,
-                max(3, size // 9),
-            )
-            return
+            return                      # solo queda el indicador minimo
         if BOTON_VOLVER and name in CON_VOLVER:
             x = int(18 * s)
             guide = args.get("guide")
@@ -225,16 +236,124 @@ class TouchOverlay:
                 x = int(14 * s) + min(int(470 * s), width - int(28 * s)) + int(14 * s)
             self.back_rect = self.button(surface, "<  Volver (B)", x, height - int(14 * s))
         elif BOTON_MUSICA and name == "draw_dashboard":
+            right = width - int(45 * s)
+            if self.toggle_rect is not None:          # no pisar el boton de controles
+                right = self.toggle_rect.left - int(10 * s)
             self.music_rect = self.button(
-                surface, "MUSICA  >>", width - int(45 * s), height - int(14 * s), right=True)
-        if BOTON_CONTROLES:
-            self.controls_rect = self.button(
-                surface, "TACTIL", width - int(14 * s), int(144 * s), right=True)
+                surface, "MUSICA  >>", right, height - int(14 * s), right=True)
 
-    def toggle_controls(self):
-        self.controls_hidden = not self.controls_hidden
-        self.back_rect = self.music_rect = self.controls_rect = None
-        self.restore_rect = None
+    # ======================================================================
+    # v1.7: OCULTAR / MOSTRAR CONTROLES TACTILES
+    # ======================================================================
+    def _state_file(self):
+        base = self.g.get("DATA_DIR")
+        return os.path.join(str(base), "touch_overlay_state.json") if base else None
+
+    def _load_hidden(self):
+        path = self._state_file()
+        if not path:
+            return False
+        try:
+            import json
+            with open(path, "r", encoding="utf-8") as fh:
+                return bool(json.load(fh).get("controls_hidden", False))
+        except Exception:
+            return False
+
+    def set_controls_hidden(self, hidden):
+        self.controls_hidden = bool(hidden)
+        if self.controls_hidden:
+            self.back_rect = self.music_rect = None
+        path = self._state_file()
+        if path:
+            try:
+                import json
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump({"controls_hidden": self.controls_hidden}, fh)
+            except Exception:
+                pass
+
+    def draw_toggle(self, surface, width, height):
+        """Indicador / boton flotante abajo a la derecha. Devuelve su rect."""
+        g, s = self.g, self.scale
+        side = max(46, min(int(42 * s), 84))
+        rect = pygame.Rect(0, 0, side, side)
+        margin = max(8, int(10 * s))
+        rect.bottomright = (width - margin, height - margin)
+        hidden = self.controls_hidden
+        tile = pygame.Surface(rect.size, pygame.SRCALPHA)
+        radius = max(8, side // 4)
+        surf_c = tuple(g["SURFACE"])[:3]
+        green = tuple(g["GREEN"])[:3]
+        ink = tuple(g["WHITE"])[:3] + (140 if hidden else 255,)
+        pygame.draw.rect(tile, surf_c + (90 if hidden else 235,), tile.get_rect(), border_radius=radius)
+        pygame.draw.rect(tile, green + (80 if hidden else 255,), tile.get_rect(),
+                         width=max(2, side // 22), border_radius=radius)
+        cx, cy = side // 2, side // 2
+        body = pygame.Rect(0, 0, int(side * 0.64), int(side * 0.38))
+        body.center = (cx, cy)
+        thick = max(2, side // 24)
+        pygame.draw.rect(tile, ink, body, width=thick, border_radius=body.height // 2)
+        arm = int(side * 0.07)
+        lx = body.left + int(body.width * 0.26)
+        pygame.draw.line(tile, ink, (lx - arm, cy), (lx + arm, cy), thick)
+        pygame.draw.line(tile, ink, (lx, cy - arm), (lx, cy + arm), thick)
+        rx = body.right - int(body.width * 0.26)
+        pygame.draw.circle(tile, ink, (rx - arm, cy), max(2, side // 20))
+        pygame.draw.circle(tile, ink, (rx + arm, cy - arm // 2), max(2, side // 20))
+        if hidden:                       # barra: los controles tactiles estan ocultos
+            pygame.draw.line(tile, ink, (int(side * 0.18), int(side * 0.82)),
+                             (int(side * 0.82), int(side * 0.18)), thick + 1)
+        surface.blit(tile, rect.topleft)
+        return rect
+
+    def track_combo(self, event):
+        """Detecta el combo de mando. True = el evento se consume (no llega al launcher)."""
+        button = getattr(event, "button", None)
+        if event.type == pygame.JOYBUTTONUP:
+            self._pad_down.discard(button)
+            for combo in list(self._fired):
+                if button in combo:
+                    self._fired.discard(combo)
+            if button in self._swallow:
+                self._swallow.discard(button)
+                return True
+            return False
+        self._pad_down.add(button)
+        for combo in self.combos:
+            if button in combo and combo not in self._fired and all(b in self._pad_down for b in combo):
+                self._fired.add(combo)
+                self._swallow.add(button)
+                self.set_controls_hidden(not self.controls_hidden)
+                return True
+        return False
+
+    def _modal_translate(self, event):
+        """En pantallas modales propias el toque se entrega como raton logico (pos, rel)."""
+        kind = event.type
+        if kind in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+            real = pygame.display.get_surface()
+            if real is None:
+                return []
+            w, h = real.get_size()
+            pos = self.to_logical(event.x * w, event.y * h)
+            last = self._modal_last or pos
+            rel = (pos[0] - last[0], pos[1] - last[1])
+            if kind == pygame.FINGERDOWN:
+                self._modal_last = pos
+                return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1)]
+            if kind == pygame.FINGERMOTION:
+                self._modal_last = pos
+                return [pygame.event.Event(pygame.MOUSEMOTION, pos=pos, rel=rel, buttons=(1, 0, 0))]
+            self._modal_last = None
+            return [pygame.event.Event(pygame.MOUSEBUTTONUP, pos=pos, button=1)]
+        if kind in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
+            if getattr(event, "touch", False):
+                return []                # copia del toque: ya llego como FINGER*
+            data = dict(event.dict)
+            data["pos"] = self.to_logical(*event.pos)
+            return [pygame.event.Event(kind, data)]
+        return None
 
     def button(self, surface, text, x, bottom, right=False):
         # v1.2: botones grandes para el pulgar (mismas coordenadas logicas).
@@ -331,21 +450,12 @@ class TouchOverlay:
 
     def translate(self, event):
         kind = event.type
-        if kind in (pygame.JOYBUTTONDOWN, pygame.JOYBUTTONUP):
-            button = getattr(event, "button", -1)
-            if kind == pygame.JOYBUTTONDOWN:
-                self.joy_buttons_down.add(button)
-            else:
-                self.joy_buttons_down.discard(button)
-            combos = ((9, 10), (6, 7))
-            matched = any(set(combo).issubset(self.joy_buttons_down) for combo in combos)
-            if matched and not self.combo_latched:
-                self.combo_latched = True
-                self.toggle_controls()
-            elif not matched:
-                self.combo_latched = False
-            if button in (6, 7, 9, 10):
-                return []
+        if self.modal_raw:
+            out = self._modal_translate(event)
+            if out is not None:
+                return out
+        if kind in (pygame.JOYBUTTONDOWN, pygame.JOYBUTTONUP) and self.track_combo(event):
+            return []
         if kind in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
             real = pygame.display.get_surface()
             if real is None:
@@ -483,11 +593,8 @@ class TouchOverlay:
         layer = self.top_layer()
         if layer is None:               # intro: cualquier toque la salta
             return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1)]
-        if self.restore_rect and self.restore_rect.inflate(12, 12).collidepoint(pos):
-            self.toggle_controls()
-            return []
-        if self.controls_rect and self.controls_rect.inflate(12, 12).collidepoint(pos):
-            self.toggle_controls()
+        if self.toggle_rect and self.toggle_rect.inflate(12, 12).collidepoint(pos):
+            self.set_controls_hidden(not self.controls_hidden)
             return []
         if self.back_rect and self.back_rect.inflate(12, 12).collidepoint(pos):
             return [self.key(pygame.K_ESCAPE)]
@@ -809,6 +916,7 @@ def install(module_globals):
     if ANDROID:
         os.environ.setdefault("SDL_IOS_ORIENTATIONS", "LandscapeLeft LandscapeRight")
     overlay = TouchOverlay(module_globals)
+    module_globals["TOUCH_OVERLAY"] = overlay      # v1.7: lo usa torbox_emulators_mobile
     patch_platform(module_globals)
     try:                                  # v1.2: TutorStore, escala 200 % y scroll
         import tutor_store

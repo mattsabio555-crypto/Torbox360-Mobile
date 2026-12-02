@@ -61,7 +61,7 @@ def get_resource_dir() -> Path:
     return Path(__file__).resolve().parent
 
 
-APP_VERSION = "1.1"
+APP_VERSION = "1.7"
 
 # Android (python-for-android / Buildozer / Termux) y modo de prueba movil en PC.
 IS_ANDROID = (
@@ -243,6 +243,11 @@ def load_settings() -> dict:
             and Path(filename).name == filename
             and Path(filename).suffix.lower() in COVER_EXTENSIONS
         }
+    # --- TORBOX v1.7: elementos agregados con la tarjeta "+" ---
+    for _tbx_key, _tbx_type in (("custom_items", list), ("custom_emulators", dict)):
+        _tbx_value = raw.get(_tbx_key)
+        if isinstance(_tbx_value, _tbx_type):
+            data[_tbx_key] = _tbx_value
     return data
 
 
@@ -1291,6 +1296,7 @@ def scan_games() -> list[MenuItem]:
         MenuItem("Xenia Dashboard 360", "xenia_dashboard", cover_key="xenia"),
         MenuItem("Navegador", "browser", cover_key="browser"),
         MenuItem("TutorStore", "tutor_store", cover_key="tienda"),
+        MenuItem("Agregar", "tbx_add", cover_key="tbx_add"),  # TORBOX v1.7
     ]
     game_files = _walk_game_files(GAMES_DIR)
     xenia_files = _walk_game_files(XENIA_CONTENT_DIR)
@@ -1342,7 +1348,8 @@ def scan_games() -> list[MenuItem]:
                                   title_dir.name.upper()))
     except (OSError, PermissionError):
         pass
-    return items
+    # --- TORBOX v1.7 ---
+    return globals().get("_tbx_emu_extend", lambda _items: _items)(items)
 
 
 def index_covers() -> dict[str, Path]:
@@ -5653,6 +5660,7 @@ def main():
             pass
 
     settings = load_settings()
+    globals().get("_tbx_emu_bind", lambda *_a: None)(settings, save_settings)  # TORBOX v1.7
     apply_theme(settings["theme"])
 
     set_app_user_model_id()   # antes de crear la ventana
@@ -5801,9 +5809,9 @@ def main():
         MenuItem("Xenia Dashboard 360", "xenia_dashboard", cover_key="xenia"),
         MenuItem("Navegador", "browser", cover_key="browser"),
         MenuItem("TutorStore", "tutor_store", cover_key="tienda"),
+        MenuItem("Agregar", "tbx_add", cover_key="tbx_add"),  # TORBOX v1.7
     ]
-    items = torbox_emulators_mobile.populate_items(items, settings, MenuItem)
-    torbox_emulators_mobile.install_for_main(settings, items)
+    items = globals().get("_tbx_emu_extend", lambda _items: _items)(items)  # TORBOX v1.7
     cover_paths = {}
     cover_paths_normalized = {}
     cover_images: dict[str, pygame.Surface] = {}
@@ -6072,8 +6080,6 @@ def main():
             }
         else:
             launch_now(target_item, label)
-
-    start_launch = torbox_emulators_mobile.wrap_start_launch(start_launch, settings)
 
     def activate_current():
         nonlocal running, notice, selected_index, focus_area, confirm, settings_ui
@@ -7905,10 +7911,13 @@ def main():
 
 if __name__ == "__main__":
     try:
+        try:  # TORBOX v1.7: tarjeta "+" (nunca debe impedir el arranque)
+            import torbox_emulators_mobile
+            torbox_emulators_mobile.install(globals())
+        except Exception as _tbx_exc:
+            print("[Torbox v1.7] tarjeta + no disponible:", _tbx_exc)
         import touch_overlay
         touch_overlay.install(globals())
-        import torbox_emulators_mobile
-        torbox_emulators_mobile.install(globals())
         main()
     except KeyboardInterrupt:
         try:
